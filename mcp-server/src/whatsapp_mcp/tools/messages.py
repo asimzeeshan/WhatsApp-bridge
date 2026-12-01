@@ -243,6 +243,29 @@ async def check_new_messages(
         return f"Error: {e}"
 
 
+async def _connection_warning(b) -> str:
+    """Return a loud warning string if the bridge is not connected to WhatsApp,
+    or an empty string when connected."""
+    try:
+        status = await b.get("/api/status")
+    except Exception as e:
+        return f"BRIDGE WARNING: could not read bridge status ({e}). Results may be incomplete."
+    if status.get("client_outdated_since"):
+        return (
+            "CRITICAL: WHATSAPP CLIENT VERSION TOO OLD. "
+            f"WhatsApp rejected the bridge as outdated (since {status['client_outdated_since']}, "
+            f"state={status.get('state', 'unknown')}, whatsmeow={status.get('whatsmeow_version', '?')}). "
+            "Nothing is received or sent until whatsmeow is updated: "
+            "run scripts/auto-update-whatsmeow.sh --force."
+        )
+    if status.get("is_connected"):
+        return ""
+    return (
+        f"BRIDGE WARNING: WhatsApp is NOT connected (state={status.get('state', 'unknown')}). "
+        "No messages are being received or sent; an empty result does not mean the chats are quiet."
+    )
+
+
 @mcp.tool()
 async def check_triggers(
     jids: list[str],
@@ -280,9 +303,15 @@ async def check_triggers(
         duration = int((time.monotonic() - start) * 1000)
         await b.record_tool_call("check_triggers", duration, True)
 
+        # An empty result is only trustworthy if WhatsApp is actually
+        # connected; otherwise "no new messages" silently hides an outage.
+        warning = await _connection_warning(b)
+
         total = result.get("total", 0)
         if total == 0:
-            return "No new messages."
+            return f"{warning}\n\nNo new messages." if warning else "No new messages."
+        if warning:
+            result["bridge_warning"] = warning
         return json.dumps(result)
     except Exception as e:
         duration = int((time.monotonic() - start) * 1000)

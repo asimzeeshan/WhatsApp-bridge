@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 
 	"github.com/asimzeeshan/WhatsApp-bridge/bridge/api"
@@ -70,6 +71,21 @@ func main() {
 	bridge.OnPermanentDisconnect = func(reason string, writeCooldown bool) {
 		connMgr.HandlePermanentDisconnect(reason, writeCooldown)
 	}
+	restartCh := make(chan struct{}, 1)
+	bridge.OnConnected = func() {
+		connMgr.ClearOutdatedMarker()
+		logger.Info("client versions", "wa_web", connection.WAVersion(), "whatsmeow", connection.LibraryVersion())
+	}
+	bridge.OnClientOutdated = func() {
+		if connMgr.HandleClientOutdated() {
+			// Exit non-zero (via graceful shutdown) so the service manager
+			// restarts the bridge, which re-fetches the latest WA web version.
+			select {
+			case restartCh <- struct{}{}:
+			default:
+			}
+		}
+	}
 
 	// Connect to WhatsApp
 	ctx, cancel := context.WithCancel(context.Background())
@@ -86,29 +102,40 @@ func main() {
 	// Start API server
 	srv := api.NewServer(db, connMgr, cfg, logger)
 
+	var shutdownOnce sync.Once
+	shutdown := func(code int) {
+		shutdownOnce.Do(func() {
+			// 1. Stop accepting new HTTP requests
+			if err := srv.Shutdown(); err != nil {
+				logger.Error("HTTP shutdown error", "error", err)
+			}
+
+			// 2. Stop reconnection and disconnect WhatsApp
+			connMgr.Stop()
+
+			// 3. Close database (drains writer)
+			if err := db.Close(); err != nil {
+				logger.Error("database close error", "error", err)
+			}
+
+			logger.Info("shutdown complete", "exit_code", code)
+			os.Exit(code)
+		})
+	}
+
 	// Handle signals
 	sigCh := make(chan os.Signal, 1)
 	signal.Notify(sigCh, syscall.SIGINT, syscall.SIGTERM)
 
 	go func() {
-		sig := <-sigCh
-		logger.Info("received signal, shutting down", "signal", sig)
-
-		// 1. Stop accepting new HTTP requests
-		if err := srv.Shutdown(); err != nil {
-			logger.Error("HTTP shutdown error", "error", err)
+		select {
+		case sig := <-sigCh:
+			logger.Info("received signal, shutting down", "signal", sig)
+			shutdown(0)
+		case <-restartCh:
+			logger.Info("restart requested, shutting down")
+			shutdown(3)
 		}
-
-		// 2. Stop reconnection and disconnect WhatsApp
-		connMgr.Stop()
-
-		// 3. Close database (drains writer)
-		if err := db.Close(); err != nil {
-			logger.Error("database close error", "error", err)
-		}
-
-		logger.Info("shutdown complete")
-		os.Exit(0)
 	}()
 
 	// Start serving

@@ -8,6 +8,10 @@ type StatusResponse struct {
 	MessageCount int            `json:"message_count"`
 	ChatCount    int            `json:"chat_count"`
 	StartedAt    string         `json:"started_at"`
+	WAVersion    string         `json:"wa_version"`
+	LibVersion   string         `json:"whatsmeow_version"`
+	// ClientOutdatedSince is set when WhatsApp has rejected this client version.
+	ClientOutdatedSince string `json:"client_outdated_since,omitempty"`
 	Identity     *IdentityInfo  `json:"identity,omitempty"`
 }
 

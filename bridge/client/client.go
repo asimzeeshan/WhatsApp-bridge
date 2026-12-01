@@ -22,6 +22,10 @@ type Bridge struct {
 	waClient              *whatsmeow.Client
 	Transcriber           *media.Transcriber
 	OnPermanentDisconnect DisconnectHandler
+	// OnClientOutdated is called when WhatsApp rejects the client version.
+	OnClientOutdated func()
+	// OnConnected is called when the WhatsApp session is fully established.
+	OnConnected func()
 }
 
 func New(db *store.DB, cfg *config.Config, logger *slog.Logger) *Bridge {

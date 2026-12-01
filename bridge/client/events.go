@@ -109,10 +109,19 @@ func (b *Bridge) handleEvent(evt interface{}) {
 		if b.OnPermanentDisconnect != nil {
 			b.OnPermanentDisconnect("logged_out", false)
 		}
+	case *events.Connected:
+		b.Logger.Info("WhatsApp session established")
+		if b.OnConnected != nil {
+			b.OnConnected()
+		}
 	case *events.ClientOutdated:
+		// Not a ban: never write a cooldown marker here. The owner decides
+		// whether to restart with a refreshed WA web version or stay down.
 		b.Logger.Error("client outdated — update whatsmeow")
-		if b.OnPermanentDisconnect != nil {
-			b.OnPermanentDisconnect("client_outdated", true)
+		if b.OnClientOutdated != nil {
+			b.OnClientOutdated()
+		} else if b.OnPermanentDisconnect != nil {
+			b.OnPermanentDisconnect("client_outdated", false)
 		}
 	case *events.StreamReplaced:
 		b.Logger.Warn("stream replaced by another connection")

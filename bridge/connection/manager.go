@@ -102,6 +102,10 @@ func (m *Manager) Connect(ctx context.Context) error {
 		return fmt.Errorf("get device: %w", err)
 	}
 
+	// Present the current WhatsApp Web version so a stale compiled-in
+	// version doesn't get the client rejected as outdated.
+	m.RefreshWAVersion(ctx)
+
 	client := whatsmeow.NewClient(device, waLog.Noop)
 	m.Client = client
 

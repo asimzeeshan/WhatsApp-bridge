@@ -29,6 +29,11 @@ func (s *Server) handleStatus(w http.ResponseWriter, r *http.Request) {
 		MessageCount: msgCount,
 		ChatCount:    chatCount,
 		StartedAt:    s.startedAt.Format(time.RFC3339),
+		WAVersion:    connection.WAVersion(),
+		LibVersion:   connection.LibraryVersion(),
+	}
+	if since, ok := connection.OutdatedSince(s.cfg.Bridge.DataDir); ok {
+		resp.ClientOutdatedSince = since
 	}
 
 	if s.connMgr.Client != nil && s.connMgr.Client.Store != nil && s.connMgr.Client.Store.ID != nil {
