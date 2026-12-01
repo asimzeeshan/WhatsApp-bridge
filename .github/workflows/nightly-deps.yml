@@ -50,6 +50,7 @@ jobs:
           fi
 
       - name: Create PR for Go deps
+        id: go-pr
         if: github.event_name != 'pull_request' && steps.go-changes.outputs.changed == 'true'
         uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
         with:
@@ -69,6 +70,15 @@ jobs:
           branch: deps/go-nightly
           delete-branch: true
           labels: dependencies
+
+      # Merge immediately: this job already built, vetted and tested the update.
+      # A dependency PR that sits unmerged is how a stale whatsmeow led to a
+      # ~20h "client outdated" outage (WhatsApp rejects old client versions).
+      - name: Merge Go deps PR
+        if: steps.go-pr.outputs.pull-request-number != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh pr merge "${{ steps.go-pr.outputs.pull-request-number }}" --squash --delete-branch --repo "$GITHUB_REPOSITORY"
 
   update-python-deps:
     name: Update Python Dependencies
